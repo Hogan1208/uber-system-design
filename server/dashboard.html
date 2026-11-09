@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚕</text></svg>" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mini-Uber · Live Dashboard</title>
+<style>
+  :root {
+    --bg: #0b0f17; --panel: #121826; --panel2: #182033; --line: #263048; --text: #e6ebf5; --dim: #8a96b0;
+    --idle: #3ddc97; --offered: #ffd166; --enroute: #4cc9f0; --ontrip: #c77dff; --offline: #555e73; --stale: #ff6b6b;
+    --rider: #ff9f1c; --accent: #4cc9f0; --bad: #ff5d73; --good: #3ddc97; --warn: #ffd166;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: #0e1420; position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 15px; margin: 0; }
+  header .pill { padding: 2px 8px; border-radius: 10px; background: var(--panel2); color: var(--dim); font-size: 12px; }
+  header .pill.ok { color: var(--good); } header .pill.bad { color: var(--bad); }
+  header a { color: var(--accent); text-decoration: none; margin-left: auto; }
+  .kpis { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 14px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-width: 108px; }
+  .kpi b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+  .kpi span { color: var(--dim); font-size: 11px; }
+  .kpi.alert b { color: var(--bad); }
+  main { display: grid; grid-template-columns: minmax(520px, 1.5fr) minmax(360px, 1fr); gap: 10px; padding: 0 14px 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  .panel h2 .sp { flex: 1; }
+  #map { width: 100%; aspect-ratio: 48 / 40; display: block; background: #0d1320; border-radius: 6px; cursor: crosshair; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; color: var(--dim); font-size: 11px; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+  label.tg { color: var(--dim); font-size: 11px; display: inline-flex; gap: 4px; align-items: center; text-transform: none; letter-spacing: 0; }
+  .charts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .chart { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+  .chart .t { font-size: 11px; color: var(--dim); display: flex; justify-content: space-between; gap: 6px; }
+  .chart .t b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .chart canvas { width: 100%; height: 90px; display: block; }
+  .ctl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+  .ctl .row { display: flex; flex-direction: column; gap: 2px; }
+  .ctl .row.full { grid-column: 1 / -1; }
+  .ctl label { color: var(--dim); font-size: 11px; display: flex; justify-content: space-between; }
+  .ctl input[type=range] { width: 100%; }
+  .btns { display: flex; flex-wrap: wrap; gap: 5px; }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 12px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.danger { border-color: #5a2633; } button.danger:hover { border-color: var(--bad); }
+  button.on { background: #3a1d27; border-color: var(--bad); }
+  select { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px; }
+  #svcmap { width: 100%; height: 250px; display: block; }
+  .side { display: flex; flex-direction: column; gap: 10px; }
+  #trace { max-height: 330px; overflow: auto; font-size: 12px; }
+  #trace .ev { display: grid; grid-template-columns: 62px 74px 1fr; gap: 6px; padding: 3px 0; border-bottom: 1px dashed #1f283c; }
+  #trace .ev .ts { color: var(--dim); font-variant-numeric: tabular-nums; text-align: right; }
+  #trace .ev .svc { font-weight: 600; }
+  #trace .ev .d { color: var(--dim); }
+  #trace .bar { height: 4px; border-radius: 2px; margin-top: 2px; }
+  #feed { max-height: 140px; overflow: auto; font-size: 12px; color: var(--dim); }
+  #feed div { padding: 1px 0; } #feed .chaos { color: var(--warn); } #feed .warn { color: var(--bad); } #feed .config { color: var(--accent); }
+  #recent { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  #recent button { font-size: 11px; padding: 2px 6px; }
+  .shards { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .shard { padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); font-size: 11px; }
+  .shard.dead { border-color: var(--bad); color: var(--bad); }
+  .muted { color: var(--dim); }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } .charts { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>🚕 Mini-Uber · Live System Dashboard</h1>
+  <span class="pill" id="conn">connecting…</span>
+  <span class="pill" id="uptime">–</span>
+  <span class="pill" id="fps">–</span>
+  <a href="/#/live-system-lab">← Live Lab module</a>
+</header>
+<div class="kpis" id="kpis"></div>
+<main>
+  <section>
+    <div class="panel">
+      <h2>City <span class="sp"></span>
+        <label class="tg"><input type="checkbox" id="tg-surge" checked /> surge hexes</label>
+        <label class="tg"><input type="checkbox" id="tg-grid" /> all hex cells</label>
+        <label class="tg"><input type="checkbox" id="tg-trips" checked /> trip lines</label>
+        <label class="tg"><input type="checkbox" id="tg-roads" checked /> roads</label>
+      </h2>
+      <canvas id="map"></canvas>
+      <div class="legend">
+        <span><i style="background:var(--idle)"></i>idle</span><span><i style="background:var(--offered)"></i>offered (reserved)</span>
+        <span><i style="background:var(--enroute)"></i>en route to pickup</span><span><i style="background:var(--ontrip)"></i>on trip</span>
+        <span><i style="background:var(--stale)"></i>stale (no ping)</span><span><i style="background:var(--rider)"></i>waiting rider</span>
+        <span class="muted">— click a rider / car to trace its request across services</span>
+      </div>
+    </div>
+    <div class="charts" id="charts"></div>
+  </section>
+  <section class="side">
+    <div class="panel">
+      <h2>Controls <span class="sp"></span><span class="muted" id="simstat"></span></h2>
+      <div class="ctl">
+        <div class="row full"><label>Scale presets</label>
+          <div class="btns">
+            <button data-preset="one">1 driver</button><button data-preset="small">25</button><button data-preset="city">300</button>
+            <button data-preset="busy">2,000</button><button data-preset="mega">6,000</button>
+          </div>
+        </div>
+        <div class="row"><label>Drivers <b id="v-drivers">–</b></label><input type="range" id="in-drivers" min="0" max="100" value="50" /></div>
+        <div class="row"><label>Rider requests/s <b id="v-rate">–</b></label><input type="range" id="in-rate" min="0" max="100" value="30" /></div>
+        <div class="row"><label>Batch matching window <b id="v-win">–</b></label><input type="range" id="in-win" min="250" max="5000" step="250" value="2000" /></div>
+        <div class="row"><label>Matching mode</label>
+          <div class="btns"><button id="b-greedy">Greedy (first-come)</button><button id="b-batch">Batched (Hungarian)</button></div>
+        </div>
+        <div class="row"><label>Sim transport</label>
+          <select id="in-transport"><option value="direct">in-process (direct)</option><option value="http">real HTTP (keep-alive)</option></select>
+        </div>
+        <div class="row"><label>Safety switches</label>
+          <div class="btns"><button id="b-cas">CAS on</button><button id="b-idem">PSP idempotency on</button></div>
+        </div>
+        <div class="row full"><label>Chaos</label>
+          <div class="btns">
+            <button class="danger" id="c-concert">🎤 Concert ends (stadium ×10)</button>
+            <button class="danger" data-chaos='{"etaLatencyMs":400}'>ETA +400ms</button>
+            <button class="danger" data-chaos='{"dropLocationRate":0.3}'>Drop 30% pings</button>
+            <button class="danger" data-chaos='{"pspFailureRate":0.3}'>PSP 30% declines</button>
+            <button class="danger" data-chaos='{"pspTimeoutRate":0.3}'>PSP 30% timeouts</button>
+            <button class="danger" id="c-outage">PSP outage</button>
+            <button class="danger" id="c-kill">Kill matcher shard-1</button>
+            <button class="danger" data-chaos='{"partition":{"a":"trips","b":"bus","on":true}}'>Partition trips ✕ bus</button>
+            <button class="danger" data-chaos='{"partition":{"a":"matching","b":"eta","on":true}}'>Partition matching ✕ eta</button>
+            <button data-chaos='{"reset":true}'>✓ Clear chaos</button>
+            <button id="c-reset">⟲ Reset world</button>
+          </div>
+        </div>
+      </div>
+      <div class="shards" id="shards"></div>
+    </div>
+    <div class="panel">
+      <h2>Service map <span class="sp"></span><span class="muted">QPS · p99 · err%</span></h2>
+      <canvas id="svcmap"></canvas>
+    </div>
+    <div class="panel">
+      <h2>Request trace <span class="sp"></span><span class="muted" id="trace-id">click a rider or car</span></h2>
+      <div id="recent"></div>
+      <div id="trace"><div class="muted">A trace shows one ride request hopping across gateway → pricing → trips → bus → matching → geo/eta → driver → payments, with timestamps — the same thing Jaeger/Zipkin show in production.</div></div>
+    </div>
+    <div class="panel">
+      <h2>Event feed</h2>
+      <div id="feed"></div>
+    </div>
+  </section>
+</main>
+<script src="dashboard.js"></script>
+</body>
+</html>

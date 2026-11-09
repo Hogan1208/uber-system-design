@@ -1,0 +1,73 @@
+# Distributed mini-Uber:  nginx (:7080) → api ×N  (+ ingest ×K for GPS pings) → Redis (geo, locks, idempotency) + Postgres (trips, outbox)
+#   docker compose up -d --build --scale api=1
+#   docker compose run --rm loadgen --ladder --target http://lb
+#   docker compose up -d --scale api=4        # then rerun the ladder
+#   LOCKS=off docker compose up -d api        # disable dispatch locks → see double dispatch
+#   docker compose down -v
+name: mini-uber
+
+x-node: &node
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+  image: mini-uber-node:latest
+  environment: &env
+    REDIS_URL: redis://redis:6379
+    DATABASE_URL: postgres://uber:uber@postgres:5432/uber
+    QUOTE_SECRET: ${QUOTE_SECRET:-change-me-shared-by-all-replicas}
+  restart: unless-stopped
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxclients", "20000"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 2s, timeout: 2s, retries: 20 }
+
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: uber, POSTGRES_PASSWORD: uber, POSTGRES_DB: uber }
+    command: ["postgres", "-c", "max_connections=300", "-c", "synchronous_commit=off", "-c", "shared_buffers=128MB"]
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U uber -d uber"], interval: 2s, timeout: 2s, retries: 30 }
+
+  api:
+    <<: *node
+    environment:
+      <<: *env
+      MODE: api
+      LOCKS: ${LOCKS:-on}
+      DISPATCH_DELAY_MS: ${DISPATCH_DELAY_MS:-5}
+      TRIP_TTL_MS: ${TRIP_TTL_MS:-20000}
+    cpus: 1.0           # one core per replica, so "more replicas" really means "more CPU"
+    depends_on:
+      redis: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+
+  ingest:
+    <<: *node
+    environment:
+      <<: *env
+      MODE: ingest
+    cpus: 1.0
+    deploy: { replicas: 2 }
+    depends_on:
+      redis: { condition: service_healthy }
+
+  lb:
+    image: nginx:1.29-alpine
+    volumes: [./nginx.conf:/etc/nginx/nginx.conf:ro]
+    ports: ["${LB_PORT:-7080}:80"]
+    depends_on: [api, ingest]
+    restart: unless-stopped
+
+  loadgen:
+    <<: *node
+    entrypoint: ["node", "server/loadgen.js"]
+    command: ["--ladder", "--target", "http://lb"]
+    restart: "no"
+    profiles: [tools]
+
+volumes:
+  pgdata:

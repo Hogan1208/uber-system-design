@@ -1,0 +1,9 @@
+{
+  "name": "mini-uber-distributed",
+  "private": true,
+  "description": "Dependencies for Docker distributed mode only (MODE=api / MODE=ingest). Single-process mode needs none.",
+  "dependencies": {
+    "ioredis": "^5.4.1",
+    "pg": "^8.13.0"
+  }
+}
